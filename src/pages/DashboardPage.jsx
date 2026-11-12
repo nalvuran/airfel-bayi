@@ -17,7 +17,7 @@ import { approxLocation } from '../utils/geoTR';
 import { useTeam } from '../utils/team';
 import ScopePicker from '../components/ScopePicker';
 import { CoverageChart, InstallDonut, ShareGauge, VisitTrendChart } from '../components/DashCharts';
-import { Alert, Avatar, Badge, Card, Empty, PageHeader, Skeleton, fmtNum } from '../components/ui';
+import { Alert, Avatar, Badge, Card, CountUp, Empty, PageHeader, Skeleton, fmtNum } from '../components/ui';
 import { trTitle } from '../utils/text';
 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -29,7 +29,7 @@ const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 function Tile({ label, value, sub, tone, to }) {
   const body = (
     <>
-      <div className="stat-value">{value}</div>
+      <div className="stat-value">{typeof value === 'string' || typeof value === 'number' ? <CountUp value={value} /> : value}</div>
       <div className="stat-label">{trTitle(label)}</div>
       {sub && <div className="text-xs muted" style={{ marginTop: 6, fontWeight: 600 }}>{sub}</div>}
       {to && <span className="stat-go" aria-hidden="true">›</span>}

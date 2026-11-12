@@ -38,6 +38,13 @@ const tooltip = (p) => ({
   backgroundColor: p.surface, titleColor: p.ink, bodyColor: p.ink2, borderColor: p.border, borderWidth: 1,
   padding: 10, cornerRadius: 8, titleFont: { weight: '800' }, bodyFont: { weight: '600' }, displayColors: true, boxPadding: 4,
 });
+// Açılışta çubuklar/dilimler soldan sağa sırayla çizilsin; "hareketi azalt" açıksa animasyon yok
+const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const anim = (duration) => (reduceMotion() ? false : {
+  duration,
+  easing: 'easeOutQuart',
+  delay: (ctx) => (ctx.type === 'data' && ctx.mode === 'default' ? ctx.dataIndex * 45 + (ctx.datasetIndex || 0) * 20 : 0),
+});
 const pointer = (e, els) => { e.native.target.style.cursor = els.length ? 'pointer' : 'default'; };
 
 /* ---------- 1) Haftalık ziyaret trendi ---------- */
@@ -52,7 +59,7 @@ export function VisitTrendChart({ weeks, teams, onPick }) {
       type: 'bar',
       data: { labels: weeks.map((w) => w.label), datasets },
       options: {
-        responsive: true, maintainAspectRatio: false, animation: { duration: 500 },
+        responsive: true, maintainAspectRatio: false, animation: anim(500),
         onHover: pointer,
         onClick: (_, els) => { if (els.length) onPick(weeks[els[0].index]); },
         plugins: {
@@ -79,7 +86,7 @@ export function InstallDonut({ parts, center, onPick }) {
       datasets: [{ data: parts.map((x) => x.value), backgroundColor: parts.map((x) => p[x.tone]), borderColor: p.surface, borderWidth: 3, hoverOffset: 6 }],
     },
     options: {
-      responsive: true, maintainAspectRatio: false, cutout: '70%', animation: { duration: 500 },
+      responsive: true, maintainAspectRatio: false, cutout: '70%', animation: anim(500),
       onHover: pointer,
       onClick: (_, els) => { if (els.length) onPick(parts[els[0].index]); },
       plugins: { legend: { display: false }, tooltip: tooltip(p) },
@@ -116,7 +123,7 @@ export function CoverageChart({ rows, onPick }) {
       }],
     },
     options: {
-      indexAxis: 'y', responsive: true, maintainAspectRatio: false, animation: { duration: 500 },
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false, animation: anim(500),
       onHover: pointer,
       onClick: (_, els) => { if (els.length) onPick(rows[els[0].index]); },
       plugins: {
@@ -140,7 +147,7 @@ export function ShareGauge({ pct }) {
     data: { datasets: [{ data: [pct, 100 - pct], backgroundColor: [p.red, p.surface2], borderWidth: 0 }] },
     options: {
       responsive: true, maintainAspectRatio: false, rotation: -90, circumference: 180, cutout: '74%',
-      animation: { duration: 600 }, plugins: { legend: { display: false }, tooltip: { enabled: false } },
+      animation: anim(600), plugins: { legend: { display: false }, tooltip: { enabled: false } },
     },
   }), [pct]);
   return (

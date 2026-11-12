@@ -1,5 +1,6 @@
 // src/components/ui.jsx
 // Tüm sayfalarda kullanılan ortak arayüz bileşenleri. Görünüm index.css'teki sınıflardan gelir.
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { trTitle } from '../utils/text';
 
@@ -112,3 +113,35 @@ export function StatusBadge({ status }) {
 }
 
 export const fmtNum = (n) => (n ?? 0).toLocaleString('tr-TR');
+
+// Sayıyı açılışta sıfırdan sayarak gösterir ("%77", "1.234", "23" gibi metinlerde ilk sayıyı sayar).
+// Sadece ilk görünüşte sayar; sonraki değer değişimlerinde doğrudan yeni değeri gösterir.
+export function CountUp({ value, duration = 700 }) {
+  const text = value == null ? '' : String(value);
+  const m = text.match(/^(\D*)(\d{1,3}(?:\.\d{3})*|\d+)(.*)$/);
+  const target = m ? Number(m[2].replace(/\./g, '')) : null;
+  const [shown, setShown] = useState(() => (target == null || countDone.current ? text : `${m[1]}0${m[3]}`));
+  const last = useRef(0); // en son gösterilen sayı: değer değişirse oradan devam eder
+  useEffect(() => {
+    if (target == null || countDone.current || target === 0
+      || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setShown(text); return undefined; }
+    let raf; const t0 = performance.now(); const from = last.current;
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / duration);
+      const v = Math.round(from + (target - from) * (1 - (1 - k) ** 3));
+      last.current = v;
+      setShown(`${m[1]}${v.toLocaleString('tr-TR')}${m[3]}`);
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
+  return shown;
+}
+// Sayfa açıldıktan kısa süre sonra sayma kapanır: veri yenilenince rakamlar tekrar saymasın
+const countDone = { current: false };
+export function resetCountUp() {
+  countDone.current = false;
+  clearTimeout(resetCountUp.t);
+  resetCountUp.t = setTimeout(() => { countDone.current = true; }, 2500);
+}

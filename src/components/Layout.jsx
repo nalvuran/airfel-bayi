@@ -12,7 +12,7 @@ import { logPageView } from '../utils/activity';
 import { useRepProfiles } from '../utils/repProfiles';
 import { db } from '../firebase';
 import { fold, getDealerIndex } from '../utils/dealerIndex';
-import { Avatar } from './ui';
+import { Avatar, resetCountUp } from './ui';
 import { APP_FULL, APP_NAME } from '../utils/version';
 
 /* ---------- Simgeler ---------- */
@@ -188,6 +188,29 @@ export default function Layout({ children }) {
     </NavLink>
   );
 
+  // Sayfa geçişi: yeni sayfanın kartları kısa aralıklarla süzülerek gelir (ilk ~1 sn içinde eklenenler).
+  // Rakamlar bu sırada sayarak gelir. "Hareketi azalt" açıksa CSS animasyonu kapatır.
+  const enterRef = useRef(null);
+  useLayoutEffect(() => {
+    resetCountUp();
+    const root = enterRef.current;
+    if (!root) return undefined;
+    root.classList.add('entering');
+    let n = 0;
+    const SEL = '.page-header, .card, .hcard, .home-hero, .stat, .rc, .home-action, .dealer-row, .alert';
+    const stagger = (els) => els.forEach((el) => {
+      if (el.dataset.enter) return;
+      el.dataset.enter = '1';
+      el.style.animationDelay = `${Math.min(n++, 9) * 38}ms`;
+    });
+    stagger([...root.querySelectorAll(SEL)]);
+    // Veri gelince eklenen kartlar da sıraya girsin
+    const mo = new MutationObserver(() => stagger([...root.querySelectorAll(SEL)]));
+    mo.observe(root, { childList: true, subtree: true });
+    const t = setTimeout(() => { mo.disconnect(); root.classList.remove('entering'); }, 1100);
+    return () => { clearTimeout(t); mo.disconnect(); };
+  }, [pathname]);
+
   // Alt çubuk: seçili sekmenin arkasındaki hap, sekme değişince yeni yerine kayar
   const tabbarRef = useRef(null);
   const pillRef = useRef(null);
@@ -265,7 +288,7 @@ export default function Layout({ children }) {
           </div>
         </div>
 
-        <main className="app-main">{children}</main>
+        <main className="app-main"><div key={pathname} ref={enterRef} className="page-enter">{children}</div></main>
       </div>
 
       <nav className="tabbar" aria-label="Alt menü" ref={tabbarRef}>

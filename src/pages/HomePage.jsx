@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { db } from '../firebase';
 import { useAuth, ROLE_LABELS } from '../contexts/AuthContext';
 import { getDealerIndex } from '../utils/dealerIndex';
-import { Avatar, Badge, Skeleton, fmtNum } from '../components/ui';
+import { Avatar, Badge, CountUp, Skeleton, fmtNum } from '../components/ui';
 import { useRepProfiles } from '../utils/repProfiles';
 import { OVERDUE_DAYS, getRegistrations, overdueInstall, waitingInstall } from '../utils/registrationStore';
 import { useLastBackup } from '../utils/backup';
@@ -48,7 +48,7 @@ function HCard({ to, icon, tone, title, desc, badge, footer, children }) {
 function Kpi({ to, value, label, sub, tone }) {
   return (
     <Link to={to} className={`hero-kpi ${tone ? `t-${tone}` : ''}`}>
-      <span className="hero-kpi-value num">{value}</span>
+      <span className="hero-kpi-value num"><CountUp value={value} /></span>
       <span className="hero-kpi-label">{trTitle(label)}</span>
       {sub && <span className="hero-kpi-sub">{sub}</span>}
     </Link>
@@ -184,9 +184,9 @@ export default function HomePage() {
           footer={<Link to={`/dealers?visit=unvisited&status=ACTIVE&${q}`} className="btn-link text-sm">Hiç ziyaret edilmemiş bayiler</Link>}>
           {d ? (
             <div className="mini-stats">
-              <Link to={`/dealers?status=ACTIVE&${q}`}><span className="num">{fmtNum(d.activeCount)}</span>Aktif bayi</Link>
-              <Link to={`/dealers?visit=visited&status=ACTIVE&${q}`}><span className="num">%{pct(d.activeVisited, d.activeCount)}</span>Ziyaret edildi</Link>
-              <Link to={`/dealers?visit=unvisited&status=ACTIVE&${q}`}><span className="num t-amber">{fmtNum(d.unvisited)}</span>Hiç gidilmedi</Link>
+              <Link to={`/dealers?status=ACTIVE&${q}`}><span className="num"><CountUp value={fmtNum(d.activeCount)} /></span>Aktif bayi</Link>
+              <Link to={`/dealers?visit=visited&status=ACTIVE&${q}`}><span className="num"><CountUp value={`%${pct(d.activeVisited, d.activeCount)}`} /></span>Ziyaret edildi</Link>
+              <Link to={`/dealers?visit=unvisited&status=ACTIVE&${q}`}><span className="num t-amber"><CountUp value={fmtNum(d.unvisited)} /></span>Hiç gidilmedi</Link>
             </div>
           ) : <Skeleton height={64} />}
         </HCard>

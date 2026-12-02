@@ -5,6 +5,7 @@ import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firesto
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { EditRegistration, History, OwnerActions } from '../components/RegistrationEditor';
+import { loadHistory } from '../utils/registrationEdit';
 import DevreyeTable from '../components/DevreyeTable';
 import DealerNotes from '../components/DealerNotes';
 import { DealerBrands, DealerFollowUp, DealerLocation, DealerRequests, TrendLine } from '../components/DealerExtras';
@@ -40,6 +41,29 @@ function Registration({ r, onOpen, canEdit, isOwner, onChanged, onRemoved }) {
   const slots = Object.keys(SLOT_LABEL).filter((s) => r.photos?.[s] || r.photoFiles?.[s]);
   const removedSlots = Object.keys(r.photosRemoved || {}).filter((s) => !r.photoFiles?.[s] && !r.photos?.[s]);
 
+  // Fotoğrafın önceki halleri (Düzenle ile yeni hali eklendiyse): eskiden yeniye, tarihleriyle
+  const [versions, setVersions] = useState({});
+  useEffect(() => {
+    if (!r.editCount) { setVersions({}); return undefined; }
+    let alive = true;
+    loadHistory(db, r.id).then((items) => {
+      if (!alive) return;
+      const out = {}; const since = {};
+      const ms = (h) => h.at?.toMillis?.() ?? Infinity; // henüz sunucuya gitmemiş değişiklik en yenisidir
+      [...items].sort((x, y) => ms(x) - ms(y)).forEach((h) => (h.photos || []).forEach((p) => {
+        if (p.removed) { out[p.slot] = []; delete since[p.slot]; return; }
+        if (!p.newPhotoId) return;
+        const from = since[p.slot] ?? r.createdAt;
+        const prev = p.oldPhotoId ? { info: { photoId: p.oldPhotoId } } : (r.photos?.[p.slot] ? { driveUrl: r.photos[p.slot] } : null);
+        if (prev) (out[p.slot] ||= []).push({ ...prev, at: from });
+        since[p.slot] = h.at || new Date();
+      }));
+      Object.keys(since).forEach((k) => { if (out[k]) out[k].currentAt = since[k]; });
+      setVersions(out);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [r.id, r.editCount]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 16 }}>
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -72,10 +96,22 @@ function Registration({ r, onOpen, canEdit, isOwner, onChanged, onRemoved }) {
 
       {slots.length > 0 && (
         <div className="mt-16" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 12 }}>
-          {slots.map((s) => (
-            <Photo key={s} info={r.photoFiles?.[s]} driveUrl={r.photos?.[s]} label={SLOT_LABEL[s]}
-              onOpen={(p) => onOpen({ ...p, label: `${p.label} · ${fmtDate(r.createdAt)}` })} />
-          ))}
+          {slots.flatMap((s) => {
+            const old = versions[s] || [];
+            if (!old.length) {
+              return [<Photo key={s} info={r.photoFiles?.[s]} driveUrl={r.photos?.[s]} label={SLOT_LABEL[s]}
+                onOpen={(p) => onOpen({ ...p, label: `${p.label} · ${fmtDate(r.createdAt)}` })} />];
+            }
+            // İlk hali → ara haller → güncel hali
+            return [
+              ...old.map((v, i) => {
+                const label = `${SLOT_LABEL[s]} · ${i === 0 ? 'ilk hali' : 'önceki hali'} (${fmtDate(v.at)})`;
+                return <Photo key={`${s}-${i}`} info={v.info} driveUrl={v.driveUrl} label={label} onOpen={(p) => onOpen({ ...p, label })} />;
+              }),
+              <Photo key={s} info={r.photoFiles?.[s]} label={`${SLOT_LABEL[s]} · güncel hali (${fmtDate(old.currentAt)})`}
+                onOpen={(p) => onOpen({ ...p, label: `${SLOT_LABEL[s]} · güncel hali (${fmtDate(old.currentAt)})` })} />,
+            ];
+          })}
         </div>
       )}
       {removedSlots.length > 0 && (

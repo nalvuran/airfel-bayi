@@ -111,10 +111,10 @@ export function EditRegistration({ r, onDone, onCancel }) {
         </div>
         <div>
           <span className="label">Fotoğraflar</span>
-          <div className="text-xs muted mb-12">Sadece değiştirmek istediğin fotoğrafı seç. Eski fotoğraf silinmez, değişiklik geçmişinde saklanır.</div>
+          <div className="text-xs muted mb-12">Sadece güncellemek istediğin fotoğrafı seç. Eski fotoğraf silinmez: kayıtta ilk hali ve yeni hali tarihleriyle yan yana görünür.</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 }}>
             {Object.keys(PHOTO_LABELS).map((slot) => (
-              <PhotoInput key={slot} label={`${PHOTO_LABELS[slot]}${r.photoFiles?.[slot] ? ' (değiştir)' : ' (ekle)'}`}
+              <PhotoInput key={slot} label={`${PHOTO_LABELS[slot]}${(r.photoFiles?.[slot] || r.photos?.[slot]) ? ' (yeni halini ekle)' : ' (ekle)'}`}
                 value={photos[slot] || null} disabled={saving} onChange={(p) => setPhotos((x) => ({ ...x, [slot]: p }))} />
             ))}
           </div>

@@ -1,7 +1,7 @@
 // src/utils/dealerIndex.js
 // Bayi listesi için özet dizin. 3.663 bayiyi tek tek okumak yerine
 // birkaç büyük dokümandan (dealerIndex/chunk-N) tek seferde yüklenir.
-import { collection, doc, getDocs, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, writeBatch } from 'firebase/firestore';
 
 const COLL = 'dealerIndex';
 // Satış rakamları gizlenen kullanıcılar (users/{uid}.hideSales) bu kopyayı okur: içinde devreye alım rakamları yok.
@@ -91,7 +91,23 @@ async function writeChunks(db, coll, entries) {
   return chunks.length;
 }
 
-export async function writeDealerIndex(db, entries) {
+// Elle değiştirilen temsilciler (settings/repOverrides): Excel'de ne yazarsa yazsın dizinde bunlar geçerli.
+// { [bayiId]: { salesRep, salesRepKey, regionManager, excelRep, byName, at } }
+export async function loadRepOverrides(db) {
+  const d = await getDoc(doc(db, 'settings', 'repOverrides'));
+  return d.exists() ? d.data() : {};
+}
+export function applyRepOverrides(entries, ov) {
+  return entries.map((e) => {
+    const o = ov?.[e.i];
+    if (!o) { if (!e.ro) return e; const { ro, ...rest } = e; return rest; } // eslint-disable-line no-unused-vars
+    return { ...e, r: o.salesRep, k: o.salesRepKey, m: o.regionManager ?? e.m, ro: 1 };
+  });
+}
+
+export async function writeDealerIndex(db, entriesIn) {
+  const ov = await loadRepOverrides(db).catch(() => ({}));
+  const entries = applyRepOverrides(entriesIn, ov);
   const parts = await writeChunks(db, COLL, entries);
   await writeChunks(db, LITE, entries.map(toLite));
   return { parts, count: entries.length };

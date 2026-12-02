@@ -13,7 +13,9 @@ import { Photo, Lightbox, SLOT_LABEL } from '../components/Photos';
 import { Alert, Badge, Card, Info, PageHeader, Skeleton, StatusBadge } from '../components/ui';
 import { clearRegistrationsCache } from './RegistrationsPage';
 import { installWaitDays, overdueInstall } from '../utils/registrationStore';
-import { getDealerIndex } from '../utils/dealerIndex';
+import { getDealerIndex, loadRepOverrides } from '../utils/dealerIndex';
+import { clearDealerRep, setDealerRep } from '../utils/repOverride';
+import { useTeam } from '../utils/team';
 
 // Satış rakamları kapatılmış kullanıcı bayinin tam kaydını okuyamaz; bilgiler satışsız dizinden gelir
 const fromIndex = (e) => (e ? {
@@ -31,6 +33,76 @@ const fmtDate = (v, withTime) => {
     : d.toLocaleDateString('tr-TR');
 };
 const yesNo = (v) => (v === true ? <Badge tone="success">Evet</Badge> : v === false ? <Badge>Hayır</Badge> : '-');
+
+/* ---------- Sahip: bayinin temsilcisini elle değiştir ---------- */
+
+function RepChanger({ dealerId, dealer, override, regCount, onChanged }) {
+  const { user, userProfile } = useAuth();
+  const team = useTeam();
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState('');
+  const [alsoRegs, setAlsoRegs] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const currentKey = override?.salesRepKey || dealer.salesRepKey;
+  // Bayi verebileceğimiz kişiler: temsilciler (ve kendi bayisi olan bölge müdürleri)
+  const people = [...team.reps, ...team.managers].filter((p) => p.key !== currentKey)
+    .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+
+  const save = async () => {
+    const p = team.byKey[key];
+    if (!p) return;
+    const mgr = p.role === 'rep' ? team.byKey[p.managerKey]?.name : p.name;
+    if (!window.confirm(`${dealer.name} bayisi ${p.name} adlı kişiye geçsin mi?${alsoRegs && regCount ? ` Bayinin ${regCount} ziyaret kaydı da ona aktarılacak.` : ''}`)) return;
+    setBusy(true); setMsg(null);
+    try {
+      const res = await setDealerRep(db, {
+        dealerId, dealerName: dealer.name, excelRep: override?.excelRep ?? dealer.salesRep,
+        to: { name: p.name, key: p.key, managerName: mgr || null }, alsoRegs, user, profile: userProfile,
+      });
+      setMsg({ ok: true, text: `Bayi ${p.name} adlı kişiye geçti${res.moved ? `, ${res.moved} kayıt aktarıldı` : ''}.` });
+      setOpen(false); setKey(''); setAlsoRegs(false); onChanged();
+    } catch (e) {
+      setMsg({ ok: false, text: e.code === 'permission-denied' ? 'Bu işlem için iznin yok.' : e.message });
+    } finally { setBusy(false); }
+  };
+
+  const revert = async () => {
+    if (!window.confirm(`Elle yapılan değişiklik kaldırılsın, bayi Excel'deki temsilciye (${dealer.salesRep || '-'}) dönsün mü? Aktarılmış kayıtlar olduğu gibi kalır.`)) return;
+    setBusy(true); setMsg(null);
+    try { await clearDealerRep(db, { dealerId, dealerName: dealer.name }); setMsg({ ok: true, text: 'Bayi Excel\'deki temsilciye döndü.' }); onChanged(); }
+    catch (e) { setMsg({ ok: false, text: e.message }); } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="mt-12" style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+      <div className="row" style={{ gap: 16 }}>
+        <button className="btn-link text-sm" disabled={busy} onClick={() => setOpen((x) => !x)}>Temsilciyi değiştir</button>
+        {override && <button className="btn-link text-sm" disabled={busy} onClick={revert}>Excel'deki temsilciye geri dön</button>}
+      </div>
+      {open && (
+        <div className="mt-12" style={{ display: 'grid', gap: 10, maxWidth: 460 }}>
+          <select className="select" value={key} onChange={(e) => setKey(e.target.value)} disabled={busy}>
+            <option value="">Yeni temsilciyi seç</option>
+            {people.map((p) => <option key={p.key} value={p.key}>{p.name}{p.role === 'regionManager' ? ' (bölge müdürü)' : ''}</option>)}
+          </select>
+          {regCount > 0 && (
+            <label className="check" style={{ display: 'flex' }}>
+              <input type="checkbox" checked={alsoRegs} onChange={(e) => setAlsoRegs(e.target.checked)} disabled={busy} />
+              Bayinin geçmiş {regCount} ziyaret kaydını da yeni temsilciye aktar
+            </label>
+          )}
+          <div className="text-xs muted">Bu değişiklik sonraki Excel yüklemelerinde de geçerli kalır. Excel'deki temsilciye istediğin zaman geri dönebilirsin.</div>
+          <div className="row">
+            <button className="btn btn-primary btn-sm" disabled={busy || !key} onClick={save}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
+            <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setOpen(false)}>Vazgeç</button>
+          </div>
+        </div>
+      )}
+      {msg && <div className="text-sm mt-8" style={{ fontWeight: 700, color: msg.ok ? 'var(--green)' : 'var(--danger)' }}>{msg.text}</div>}
+    </div>
+  );
+}
 
 /* ---------- Saha kaydı ---------- */
 
@@ -157,6 +229,7 @@ export default function DealerDetailPage() {
   const [justSaved] = useState(!!location.state?.saved);
   const [reload, setReload] = useState(0);
   const [dealer, setDealer] = useState(undefined);
+  const [override, setOverride] = useState(null); // elle değiştirilen temsilci (yoksa null)
   const [regs, setRegs] = useState(null);
   const [error, setError] = useState(null);
   const [lightbox, setLightbox] = useState(null);
@@ -177,6 +250,8 @@ export default function DealerDetailPage() {
       setRegs(r.docs.map((x) => ({ id: x.id, ...x.data() }))
         .sort((a, b) => (toDate(b.createdAt)?.getTime() ?? 0) - (toDate(a.createdAt)?.getTime() ?? 0)));
     }).catch((e) => { if (!cancelled) setError(e.message); });
+    // Elle değiştirilen temsilci (satış gizli kullanıcıda bilgi zaten dizinden, değiştirilmiş haliyle gelir)
+    if (!hideSales) loadRepOverrides(db).then((ov) => { if (!cancelled) setOverride(ov[id] || null); }).catch(() => {});
     return () => { cancelled = true; };
   }, [id, reload, hideSales]);
 
@@ -205,8 +280,11 @@ export default function DealerDetailPage() {
 
       <Card title="Bayi bilgileri">
         <div className="info-grid">
-          <Info label="Satış temsilcisi">{dealer.salesRep}</Info>
-          <Info label="Bölge müdürü">{dealer.regionManager}</Info>
+          <Info label="Satış temsilcisi">
+            {override ? override.salesRep : dealer.salesRep}
+            {override && <div className="text-xs muted" style={{ fontWeight: 600, marginTop: 2 }}>Elle değiştirildi · Excel'de: {dealer.salesRep || '-'}</div>}
+          </Info>
+          <Info label="Bölge müdürü">{override?.regionManager || dealer.regionManager}</Info>
           <Info label="Bölge">{dealer.region}</Info>
           <Info label="Distribütör">{dealer.distributor}</Info>
           <Info label="Segment">{dealer.sbuSegment}</Info>
@@ -215,6 +293,10 @@ export default function DealerDetailPage() {
           {dealer.sapNo && <Info label="SAP No">{dealer.sapNo}</Info>}
           {dealer.servicesStatus && <Info label="Servis">{dealer.servicesStatus}</Info>}
         </div>
+        {isOwner && (
+          <RepChanger dealerId={id} dealer={dealer} override={override} regCount={regs?.length || 0}
+            onChanged={() => { clearRegistrationsCache(); setReload((x) => x + 1); }} />
+        )}
       </Card>
 
       {!hideSales && (

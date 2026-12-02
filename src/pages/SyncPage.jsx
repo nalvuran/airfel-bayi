@@ -101,9 +101,10 @@ function buildPreview(dealers, oldEntries, team) {
     const n = d.data;
     if (!o) { p.added.push({ n: n.name, info: `${n.city || ''} · ${n.salesRep || ''}` }); return; }
     if (o.h !== dealerHash(n)) p.changed++;
-    if ((o.k || '') !== (n.salesRepKey || '')) p.rep.push({ n: n.name, from: o.r || '-', to: n.salesRep || '-' });
+    // Temsilcisi elle değiştirilmiş bayiler (o.ro) Excel'deki temsilciyle karşılaştırılmaz; elle seçilen geçerli kalır
+    if (!o.ro && (o.k || '') !== (n.salesRepKey || '')) p.rep.push({ n: n.name, from: o.r || '-', to: n.salesRep || '-' });
     if ((o.s || '') !== (n.status || '')) p.status.push({ n: n.name, from: st(o.s), to: st(n.status) });
-    if (o.m !== undefined && (o.m || '') !== (n.regionManager || '')) p.manager.push({ n: n.name, from: o.m || '-', to: n.regionManager || '-' });
+    if (!o.ro && o.m !== undefined && (o.m || '') !== (n.regionManager || '')) p.manager.push({ n: n.name, from: o.m || '-', to: n.regionManager || '-' });
   });
   oldEntries.forEach((e) => { if (!e.gone && !inFile.has(e.i)) p.gone.push({ n: e.n, info: `${e.c || ''} · ${e.r || ''}` }); });
   // Ekip tanımlıysa: dosyadaki temsilci ve müdür adları ekipte var mı?

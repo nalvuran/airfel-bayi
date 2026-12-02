@@ -43,6 +43,7 @@ export const ACTIVITY_TYPES = {
   'team.save': { label: 'Ekip bilgisini değiştirdi', group: 'Yönetim' },
   'team.remove': { label: 'Kişiyi ekipten çıkardı', group: 'Yönetim' },
   'sync.upload': { label: 'Customer Data yükledi', group: 'Yönetim' },
+  'dealer.rep': { label: 'Bayinin temsilcisini değiştirdi', group: 'Yönetim' },
   'backup.run': { label: 'Yedek aldı', group: 'Yönetim' },
   'page.view': { label: 'Sayfa görüntüledi', group: 'Gezinti' },
 };

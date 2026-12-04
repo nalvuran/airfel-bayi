@@ -65,3 +65,52 @@ export async function clearDealerRep(db, { dealerId, dealerName }) {
     ? { ...toIndexEntry(dealerId, d.data()), ...(e.gone ? { gone: 1 } : {}) } : e)));
   logActivity('dealer.rep', { detail: `${dealerName}: elle değiştirilen temsilci kaldırıldı, Excel'deki temsilciye dönüldü`, ref: dealerId });
 }
+
+/**
+ * Toplu: bir temsilcinin (fromKey) dizindeki bütün bayilerini başka kişiye (to) geçirir.
+ * alsoRegs: o bayilerde eski temsilcinin açtığı ziyaret kayıtları da aktarılır.
+ */
+export async function moveAllDealers(db, { fromKey, fromName, to, alsoRegs, user, profile }) {
+  const [{ all }, ov] = await Promise.all([
+    loadDealerIndex(db),
+    getDoc(OV(db)).then((d) => (d.exists() ? d.data() : {})),
+  ]);
+  const mine = all.filter((e) => e.k === fromKey);
+  if (!mine.length) return { dealers: 0, moved: 0 };
+  const patch = {};
+  mine.forEach((e) => {
+    patch[e.i] = {
+      salesRep: to.name, salesRepKey: to.key, regionManager: to.managerName ?? null,
+      excelRep: ov[e.i]?.excelRep ?? e.r ?? null, byName: profile?.name || user.email, at: serverTimestamp(),
+    };
+  });
+  await setDoc(OV(db), patch, { merge: true });
+  await rewriteIndex(db);
+  let moved = 0;
+  if (alsoRegs) {
+    const ids = new Set(mine.map((e) => e.i));
+    const snap = await getDocs(query(collection(db, 'registrations'), where('salesRepKey', '==', fromKey)));
+    const regs = snap.docs.filter((d) => ids.has(d.data().dealerId));
+    for (let i = 0; i < regs.length; i += 200) {
+      const batch = writeBatch(db);
+      regs.slice(i, i + 200).forEach((d) => {
+        const r = d.data();
+        const hRef = doc(collection(db, 'registrations', d.id, 'history'));
+        batch.set(hRef, {
+          action: 'edit', at: serverTimestamp(), byUid: user.uid, byName: profile?.name || user.email, byEmail: user.email,
+          changes: [{ field: 'salesRep', label: 'Satış temsilcisi', from: r.salesRep ?? null, to: to.name }], photos: [],
+        });
+        batch.update(d.ref, {
+          salesRep: to.name, salesRepKey: to.key,
+          editedAt: serverTimestamp(), editedByUid: user.uid, editedByName: profile?.name || user.email,
+          editCount: increment(1), lastHistoryId: hRef.id, syncAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    }
+    moved = regs.length;
+    if (moved) invalidateRegistrations();
+  }
+  logActivity('dealer.rep', { detail: `${fromName} adlı kişinin ${mine.length} bayisi → ${to.name}${moved ? ` (${moved} kayıt aktarıldı)` : ''}` });
+  return { dealers: mine.length, moved };
+}

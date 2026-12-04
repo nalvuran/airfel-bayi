@@ -5,7 +5,8 @@ import { createUserWithEmailAndPassword, getAuth, sendPasswordResetEmail, signOu
 import { collection, deleteDoc, doc, getDocs, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import app, { auth, db } from '../firebase';
 import { useAuth, normalizeRole, ROLE_LABELS } from '../contexts/AuthContext';
-import { getDealerIndex } from '../utils/dealerIndex';
+import { clearDealerIndexCache, getDealerIndex } from '../utils/dealerIndex';
+import { moveAllDealers } from '../utils/repOverride';
 import { removeRepPhoto, removePerson, savePerson, saveRepPhoto } from '../utils/repProfiles';
 import { SEED_TEAM, TEAM_ROLES, personKey, seedTeam, useTeam } from '../utils/team';
 import { squareAvatar } from '../utils/image';
@@ -411,6 +412,58 @@ function CreateAccount({ team, accounts, adminEmail, onCreated }) {
 
 /* ---------- Sayfa ---------- */
 
+/* ---------- Toplu: bir kişinin bütün bayilerini başkasına aktar ---------- */
+
+function MoveDealers({ team, cdReps, onDone }) {
+  const { user, userProfile } = useAuth();
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [alsoRegs, setAlsoRegs] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const sources = [...cdReps].sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  const targets = [...team.reps, ...team.managers].filter((p) => p.key !== from).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  const src = cdReps.find((r) => r.key === from);
+
+  const run = async () => {
+    const p = team.byKey[to];
+    if (!src || !p) return;
+    if (!window.confirm(`${src.name} adlı kişinin ${src.count} bayisi ${p.name} adlı kişiye geçsin mi?${alsoRegs ? ` Bu bayilerde ${src.name} adına girilmiş ziyaret kayıtları da aktarılacak.` : ''}`)) return;
+    setBusy(true); setMsg(null);
+    try {
+      const mgr = p.role === 'rep' ? team.byKey[p.managerKey]?.name : p.name;
+      const res = await moveAllDealers(db, { fromKey: src.key, fromName: src.name, to: { name: p.name, key: p.key, managerName: mgr || null }, alsoRegs, user, profile: userProfile });
+      setMsg({ ok: true, text: `${res.dealers} bayi ${p.name} adlı kişiye geçti${res.moved ? `, ${res.moved} ziyaret kaydı aktarıldı` : ''}.` });
+      setFrom(''); setTo(''); setAlsoRegs(false); onDone();
+    } catch (e) {
+      setMsg({ ok: false, text: e.code === 'permission-denied' ? 'Bu işlem için iznin yok.' : e.message });
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <Card title="Bayileri başka kişiye aktar" desc="Bir kişinin bütün bayilerini tek seferde başka bir temsilciye geçirir. Sonraki Excel yüklemelerinde de geçerli kalır; tek tek geri almak için bayi sayfasındaki 'Excel'deki temsilciye geri dön' kullanılır." className="mt-16">
+      <div style={{ display: 'grid', gap: 10, maxWidth: 520 }}>
+        <select className="select" value={from} onChange={(e) => setFrom(e.target.value)} disabled={busy}>
+          <option value="">Kimin bayileri?</option>
+          {sources.map((r) => <option key={r.key} value={r.key}>{r.name} ({r.count} bayi)</option>)}
+        </select>
+        <select className="select" value={to} onChange={(e) => setTo(e.target.value)} disabled={busy || !from}>
+          <option value="">Kime geçsin?</option>
+          {targets.map((p) => <option key={p.key} value={p.key}>{p.name}{p.role === 'regionManager' ? ' (bölge müdürü)' : ''}</option>)}
+        </select>
+        <label className="check" style={{ display: 'flex' }}>
+          <input type="checkbox" checked={alsoRegs} onChange={(e) => setAlsoRegs(e.target.checked)} disabled={busy} />
+          Bu bayilerdeki geçmiş ziyaret kayıtlarını da aktar
+        </label>
+        <div className="row">
+          <button className="btn btn-primary btn-sm" disabled={busy || !from || !to} onClick={run}>{busy ? 'Aktarılıyor…' : 'Bayileri aktar'}</button>
+        </div>
+        {msg && <div className="text-sm" style={{ fontWeight: 700, color: msg.ok ? 'var(--green)' : 'var(--danger)' }}>{msg.text}</div>}
+      </div>
+    </Card>
+  );
+}
+
 export default function UsersPage() {
   const { user } = useAuth();
   const team = useTeam();
@@ -432,7 +485,7 @@ export default function UsersPage() {
       entries.forEach((e) => { if (!e.k) return; const r = m.get(e.k) || { key: e.k, name: e.r || e.k, count: 0 }; r.count++; m.set(e.k, r); });
       setCdReps([...m.values()]);
     }).catch(() => {});
-  }, []);
+  }, [reload]);
 
   const sorted = useMemo(() => [...(accounts || [])].sort((a, b) =>
     (a.active === false) - (b.active === false)
@@ -447,6 +500,8 @@ export default function UsersPage() {
       {error && <Alert tone="danger">Kullanıcılar okunamadı: {error}</Alert>}
 
       <TeamTree team={team} accounts={accounts || []} adminEmail={user?.email} cdReps={cdReps} onChanged={refresh} />
+
+      <MoveDealers team={team} cdReps={cdReps} onDone={() => { clearDealerIndexCache(); refresh(); }} />
 
       {accounts && (
         <Card title={`Hesaplar (${accounts.length})`} className="mt-16" flush

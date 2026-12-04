@@ -6,7 +6,7 @@ import { collection, deleteDoc, doc, getDocs, serverTimestamp, setDoc, updateDoc
 import app, { auth, db } from '../firebase';
 import { useAuth, normalizeRole, ROLE_LABELS } from '../contexts/AuthContext';
 import { clearDealerIndexCache, getDealerIndex } from '../utils/dealerIndex';
-import { moveAllDealers } from '../utils/repOverride';
+import { moveDistributorDealers } from '../utils/repOverride';
 import { removeRepPhoto, removePerson, savePerson, saveRepPhoto } from '../utils/repProfiles';
 import { SEED_TEAM, TEAM_ROLES, personKey, seedTeam, useTeam } from '../utils/team';
 import { squareAvatar } from '../utils/image';
@@ -412,41 +412,59 @@ function CreateAccount({ team, accounts, adminEmail, onCreated }) {
 
 /* ---------- Sayfa ---------- */
 
-/* ---------- Toplu: bir kişinin bütün bayilerini başkasına aktar ---------- */
+/* ---------- Toplu: bir distribütöre bağlı bayileri bir kişiye aktar ---------- */
 
-function MoveDealers({ team, cdReps, onDone }) {
+function MoveDealers({ team, onDone }) {
   const { user, userProfile } = useAuth();
+  const [dists, setDists] = useState([]);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [alsoRegs, setAlsoRegs] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
-  const sources = [...cdReps].sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-  const targets = [...team.reps, ...team.managers].filter((p) => p.key !== from).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-  const src = cdReps.find((r) => r.key === from);
+  const [tick, setTick] = useState(0);
+
+  // Güncel listedeki distribütörler, bayi sayıları ve şu anki temsilcileri
+  useEffect(() => {
+    getDealerIndex(db).then(({ entries }) => {
+      const m = new Map();
+      entries.forEach((e) => {
+        const name = (e.x || '').trim(); if (!name) return;
+        const d = m.get(name) || { name, count: 0, reps: new Map() };
+        d.count++; if (e.r) d.reps.set(e.r, (d.reps.get(e.r) || 0) + 1);
+        m.set(name, d);
+      });
+      setDists([...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'tr')));
+    }).catch(() => {});
+  }, [tick]);
+
+  const src = dists.find((d) => d.name === from);
+  const targets = [...team.reps, ...team.managers].sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  const repsText = src ? [...src.reps.entries()].sort((a, b) => b[1] - a[1]).map(([n, c]) => `${n} (${c})`).join(', ') : '';
 
   const run = async () => {
     const p = team.byKey[to];
     if (!src || !p) return;
-    if (!window.confirm(`${src.name} adlı kişinin ${src.count} bayisi ${p.name} adlı kişiye geçsin mi?${alsoRegs ? ` Bu bayilerde ${src.name} adına girilmiş ziyaret kayıtları da aktarılacak.` : ''}`)) return;
+    if (!window.confirm(`${src.name} distribütörüne bağlı ${src.count} bayi ${p.name} adlı kişiye geçsin mi?${alsoRegs ? ' Bu bayilerdeki geçmiş ziyaret kayıtları da aktarılacak.' : ''}`)) return;
     setBusy(true); setMsg(null);
     try {
       const mgr = p.role === 'rep' ? team.byKey[p.managerKey]?.name : p.name;
-      const res = await moveAllDealers(db, { fromKey: src.key, fromName: src.name, to: { name: p.name, key: p.key, managerName: mgr || null }, alsoRegs, user, profile: userProfile });
-      setMsg({ ok: true, text: `${res.dealers} bayi ${p.name} adlı kişiye geçti${res.moved ? `, ${res.moved} ziyaret kaydı aktarıldı` : ''}.` });
-      setFrom(''); setTo(''); setAlsoRegs(false); onDone();
+      const res = await moveDistributorDealers(db, { distributor: src.name, to: { name: p.name, key: p.key, managerName: mgr || null }, alsoRegs, user, profile: userProfile });
+      setMsg({ ok: true, text: res.dealers ? `${res.dealers} bayi ${p.name} adlı kişiye geçti${res.moved ? `, ${res.moved} ziyaret kaydı aktarıldı` : ''}.` : `Bu distribütörün bayileri zaten ${p.name} adlı kişide.` });
+      setFrom(''); setTo(''); setAlsoRegs(false); onDone(); setTick((x) => x + 1);
     } catch (e) {
       setMsg({ ok: false, text: e.code === 'permission-denied' ? 'Bu işlem için iznin yok.' : e.message });
     } finally { setBusy(false); }
   };
 
   return (
-    <Card title="Bayileri başka kişiye aktar" desc="Bir kişinin bütün bayilerini tek seferde başka bir temsilciye geçirir. Sonraki Excel yüklemelerinde de geçerli kalır; tek tek geri almak için bayi sayfasındaki 'Excel'deki temsilciye geri dön' kullanılır." className="mt-16">
-      <div style={{ display: 'grid', gap: 10, maxWidth: 520 }}>
+    <Card title="Bayileri başka kişiye aktar" desc="Bir distribütöre bağlı bütün bayileri tek seferde bir temsilciye geçirir. Sonraki Excel yüklemelerinde de geçerli kalır; tek tek geri almak için bayi sayfasındaki 'Excel'deki temsilciye geri dön' kullanılır." className="mt-16">
+      <div style={{ display: 'grid', gap: 10, maxWidth: 560 }}>
         <select className="select" value={from} onChange={(e) => setFrom(e.target.value)} disabled={busy}>
-          <option value="">Kimin bayileri?</option>
-          {sources.map((r) => <option key={r.key} value={r.key}>{r.name} ({r.count} bayi)</option>)}
+          <option value="">Hangi distribütöre bağlı bayiler?</option>
+          {dists.map((d) => <option key={d.name} value={d.name}>{d.name} ({d.count} bayi)</option>)}
         </select>
+        {src && <div className="text-xs muted" style={{ fontWeight: 600 }}>Şu anki temsilciler: {repsText || '-'}</div>}
         <select className="select" value={to} onChange={(e) => setTo(e.target.value)} disabled={busy || !from}>
           <option value="">Kime geçsin?</option>
           {targets.map((p) => <option key={p.key} value={p.key}>{p.name}{p.role === 'regionManager' ? ' (bölge müdürü)' : ''}</option>)}
@@ -501,7 +519,7 @@ export default function UsersPage() {
 
       <TeamTree team={team} accounts={accounts || []} adminEmail={user?.email} cdReps={cdReps} onChanged={refresh} />
 
-      <MoveDealers team={team} cdReps={cdReps} onDone={() => { clearDealerIndexCache(); refresh(); }} />
+      <MoveDealers team={team} onDone={() => { clearDealerIndexCache(); refresh(); }} />
 
       {accounts && (
         <Card title={`Hesaplar (${accounts.length})`} className="mt-16" flush

@@ -67,15 +67,15 @@ export async function clearDealerRep(db, { dealerId, dealerName }) {
 }
 
 /**
- * Toplu: bir temsilcinin (fromKey) dizindeki bütün bayilerini başka kişiye (to) geçirir.
- * alsoRegs: o bayilerde eski temsilcinin açtığı ziyaret kayıtları da aktarılır.
+ * Toplu: bir distribütöre bağlı bütün (güncel listedeki) bayileri bir kişiye (to) geçirir.
+ * alsoRegs: bu bayilerdeki geçmiş ziyaret kayıtları da o kişiye aktarılır.
  */
-export async function moveAllDealers(db, { fromKey, fromName, to, alsoRegs, user, profile }) {
-  const [{ all }, ov] = await Promise.all([
+export async function moveDistributorDealers(db, { distributor, to, alsoRegs, user, profile }) {
+  const [{ entries }, ov] = await Promise.all([
     loadDealerIndex(db),
     getDoc(OV(db)).then((d) => (d.exists() ? d.data() : {})),
   ]);
-  const mine = all.filter((e) => e.k === fromKey);
+  const mine = entries.filter((e) => (e.x || '') === distributor && e.k !== to.key);
   if (!mine.length) return { dealers: 0, moved: 0 };
   const patch = {};
   mine.forEach((e) => {
@@ -88,9 +88,12 @@ export async function moveAllDealers(db, { fromKey, fromName, to, alsoRegs, user
   await rewriteIndex(db);
   let moved = 0;
   if (alsoRegs) {
-    const ids = new Set(mine.map((e) => e.i));
-    const snap = await getDocs(query(collection(db, 'registrations'), where('salesRepKey', '==', fromKey)));
-    const regs = snap.docs.filter((d) => ids.has(d.data().dealerId));
+    const ids = mine.map((e) => e.i);
+    const regs = [];
+    for (let i = 0; i < ids.length; i += 30) {
+      const snap = await getDocs(query(collection(db, 'registrations'), where('dealerId', 'in', ids.slice(i, i + 30))));
+      snap.docs.forEach((d) => { if (d.data().salesRepKey !== to.key) regs.push(d); });
+    }
     for (let i = 0; i < regs.length; i += 200) {
       const batch = writeBatch(db);
       regs.slice(i, i + 200).forEach((d) => {
@@ -111,6 +114,6 @@ export async function moveAllDealers(db, { fromKey, fromName, to, alsoRegs, user
     moved = regs.length;
     if (moved) invalidateRegistrations();
   }
-  logActivity('dealer.rep', { detail: `${fromName} adlı kişinin ${mine.length} bayisi → ${to.name}${moved ? ` (${moved} kayıt aktarıldı)` : ''}` });
+  logActivity('dealer.rep', { detail: `${distributor} distribütörüne bağlı ${mine.length} bayi → ${to.name}${moved ? ` (${moved} kayıt aktarıldı)` : ''}` });
   return { dealers: mine.length, moved };
 }
